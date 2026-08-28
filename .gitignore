@@ -37,8 +37,7 @@ test/
 /coverage/
 .locked_packs.sha256
 analysis_options.yaml
-pubspec.lock
-pubspec.yaml
+
 
 # Symbolication related
 app.*.symbols
