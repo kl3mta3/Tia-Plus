@@ -207,6 +207,25 @@ class _ProductSelector extends StatelessWidget {
         hintText: 'Choose a product',
         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ),
+      selectedItemBuilder: (context) => [
+        for (final product in CertificationProduct.values)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  product.displayName,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!controller.isAvailable(product) &&
+                  controller.releaseAvailable(product))
+                _InstallButton(
+                  reinstall: false,
+                  onPressed: () => unawaited(controller.install(product)),
+                ),
+            ],
+          ),
+      ],
       items: [
         for (final product in CertificationProduct.values)
           DropdownMenuItem(
@@ -220,7 +239,15 @@ class _ProductSelector extends StatelessWidget {
                   ),
                 ),
                 if (controller.releaseAvailable(product))
-                  _InstallLabel(reinstall: controller.isAvailable(product))
+                  _InstallButton(
+                    reinstall: controller.isAvailable(product),
+                    onPressed: () => unawaited(
+                      controller.install(
+                        product,
+                        reinstall: controller.isAvailable(product),
+                      ),
+                    ),
+                  )
                 else if (!controller.isAvailable(product) &&
                     controller.releaseCheckCompleted)
                   const Text('(Coming soon)', style: TextStyle(fontSize: 12)),
@@ -230,35 +257,22 @@ class _ProductSelector extends StatelessWidget {
       ],
       onChanged: (product) {
         if (product == null) return;
-        if (controller.releaseAvailable(product)) {
-          unawaited(
-            controller.install(
-              product,
-              reinstall: controller.isAvailable(product),
-            ),
-          );
-          onSelected(product);
-          return;
-        }
         onSelected(product);
       },
     );
   }
 }
 
-class _InstallLabel extends StatelessWidget {
-  const _InstallLabel({required this.reinstall});
+class _InstallButton extends StatelessWidget {
+  const _InstallButton({required this.reinstall, required this.onPressed});
 
   final bool reinstall;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
-      ),
+    return TextButton(
+      onPressed: onPressed,
       child: Text(
         reinstall ? 'Re-install' : 'Install',
         style: Theme.of(context).textTheme.labelSmall

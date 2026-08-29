@@ -247,6 +247,20 @@ class _HomeProductDropdown extends StatelessWidget {
         labelText: 'CompTIA product',
         prefixIcon: Icon(Icons.workspace_premium_outlined),
       ),
+      selectedItemBuilder: (context) => [
+        for (final product in CertificationProduct.values)
+          Row(
+            children: [
+              Expanded(child: Text(product.displayName)),
+              if (!controller.isAvailable(product) &&
+                  controller.releaseAvailable(product))
+                TextButton(
+                  onPressed: () => unawaited(controller.install(product)),
+                  child: const Text('Install'),
+                ),
+            ],
+          ),
+      ],
       items: [
         for (final product in CertificationProduct.values)
           DropdownMenuItem(
@@ -255,20 +269,15 @@ class _HomeProductDropdown extends StatelessWidget {
               children: [
                 Expanded(child: Text(product.displayName)),
                 if (controller.releaseAvailable(product))
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(20),
+                  TextButton(
+                    onPressed: () => unawaited(
+                      controller.install(
+                        product,
+                        reinstall: controller.isAvailable(product),
+                      ),
                     ),
                     child: Text(
-                      controller.isAvailable(product)
-                          ? 'Re-install'
-                          : 'Install',
-                      style: const TextStyle(fontSize: 12),
+                      controller.isAvailable(product) ? 'Re-install' : 'Install',
                     ),
                   )
                 else if (!controller.isAvailable(product))
@@ -284,16 +293,7 @@ class _HomeProductDropdown extends StatelessWidget {
       ],
       onChanged: (product) {
         if (product == null) return;
-        if (controller.releaseAvailable(product)) {
-          unawaited(
-            controller.install(
-              product,
-              reinstall: controller.isAvailable(product),
-            ),
-          );
-        } else {
-          unawaited(controller.select(product));
-        }
+        unawaited(controller.select(product));
       },
     );
   }

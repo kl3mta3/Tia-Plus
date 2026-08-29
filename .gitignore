@@ -35,9 +35,9 @@ migrate_working_dir/
 /build/
 test/
 /data/
-/docs/
-/scripts/
 /coverage/
+/scripts/
+/docs/
 .locked_packs.sha256
 analysis_options.yaml
 pubspec.lock
