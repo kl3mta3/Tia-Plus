@@ -18,6 +18,7 @@ class ProductController extends ChangeNotifier {
   final ContentPackInstaller _installer = ContentPackInstaller();
   final Map<CertificationProduct, ContentPackRelease> _releases = {};
   bool _checkingReleases = false;
+  bool _releaseCheckCompleted = false;
   CertificationProduct? _installingProduct;
   double _installProgress = 0;
   String? _contentError;
@@ -31,6 +32,7 @@ class ProductController extends ChangeNotifier {
       isAvailable(_selected!) &&
       selectedDatabasePath != null;
   bool get checkingReleases => _checkingReleases;
+  bool get releaseCheckCompleted => _releaseCheckCompleted;
   CertificationProduct? get installingProduct => _installingProduct;
   double get installProgress => _installProgress;
   String? get contentError => _contentError;
@@ -68,15 +70,17 @@ class ProductController extends ChangeNotifier {
   Future<void> checkForReleases() async {
     if (_checkingReleases) return;
     _checkingReleases = true;
+    _releaseCheckCompleted = false;
     _contentError = null;
     notifyListeners();
     try {
       final releases = await _installer.findReleases(
-        CertificationProduct.values.where((product) => !isAvailable(product)),
+        CertificationProduct.values,
       );
       _releases
         ..clear()
         ..addAll(releases);
+      _releaseCheckCompleted = true;
     } on ContentPackInstallException catch (error) {
       _contentError = error.message;
     } catch (_) {
@@ -87,8 +91,13 @@ class ProductController extends ChangeNotifier {
     }
   }
 
-  Future<void> install(CertificationProduct product) async {
-    if (_installingProduct != null || isAvailable(product)) return;
+  Future<void> install(
+    CertificationProduct product, {
+    bool reinstall = false,
+  }) async {
+    if (_installingProduct != null || isAvailable(product) && !reinstall) {
+      return;
+    }
     final release = _releases[product];
     if (release == null) return;
     _installingProduct = product;
@@ -102,11 +111,13 @@ class ProductController extends ChangeNotifier {
       await _installer.install(
         product,
         release,
+        replaceExisting: reinstall,
         onProgress: (progress) {
           _installProgress = progress;
           notifyListeners();
         },
       );
+      QuestionRepository.clearCaches();
       await refresh();
       if (!isAvailable(product)) {
         throw const ContentPackInstallException(

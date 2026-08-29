@@ -31,13 +31,18 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 .iml/
+.tia-secrets/
 /build/
 test/
 /data/
+/docs/
+/scripts/
 /coverage/
 .locked_packs.sha256
 analysis_options.yaml
-
+pubspec.lock
+pubspec.yaml
+generate-tia-keys.mjs
 
 # Symbolication related
 app.*.symbols

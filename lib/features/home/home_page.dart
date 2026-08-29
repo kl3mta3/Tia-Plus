@@ -254,8 +254,7 @@ class _HomeProductDropdown extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(product.displayName)),
-                if (!controller.isAvailable(product) &&
-                    controller.releaseAvailable(product))
+                if (controller.releaseAvailable(product))
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -265,22 +264,33 @@ class _HomeProductDropdown extends StatelessWidget {
                       color: Theme.of(context).colorScheme.primaryContainer,
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: const Text(
-                      'Install',
-                      style: TextStyle(fontSize: 12),
+                    child: Text(
+                      controller.isAvailable(product)
+                          ? 'Re-install'
+                          : 'Install',
+                      style: const TextStyle(fontSize: 12),
                     ),
                   )
                 else if (!controller.isAvailable(product))
-                  const Text('Not installed', style: TextStyle(fontSize: 12)),
+                  Text(
+                    controller.releaseCheckCompleted
+                        ? '(Coming soon)'
+                        : 'Not installed',
+                    style: const TextStyle(fontSize: 12),
+                  ),
               ],
             ),
           ),
       ],
       onChanged: (product) {
         if (product == null) return;
-        if (!controller.isAvailable(product) &&
-            controller.releaseAvailable(product)) {
-          unawaited(controller.install(product));
+        if (controller.releaseAvailable(product)) {
+          unawaited(
+            controller.install(
+              product,
+              reinstall: controller.isAvailable(product),
+            ),
+          );
         } else {
           unawaited(controller.select(product));
         }

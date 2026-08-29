@@ -122,4 +122,12 @@ class StudyQuestion {
       type == StudyQuestionType.multipleResponse;
 
   bool get isPbq => !usesAnswerOptions;
+
+  /// The concept this question tests, independent of which wording of it the
+  /// bank happens to be showing. Several questions share one factKey: a pack
+  /// may phrase the same fact as a symptom, a discrimination, a rejection and
+  /// so on. Sampling and progress reporting both key on the concept rather
+  /// than the question so that "how much have I covered" means the same thing
+  /// in a bank with ten wordings per fact as in one with two.
+  String get factKey => '$objective\u0000${topic.trim().toLowerCase()}';
 }

@@ -13,6 +13,7 @@ import '../review/review_page.dart';
 import '../stats/stats_page.dart';
 import '../study/study_mode_page.dart';
 import '../../widgets/app_background.dart';
+import '../../widgets/sphere_alert_stack.dart';
 import 'app_destination.dart';
 
 class AppShell extends StatefulWidget {
@@ -113,42 +114,44 @@ class _AppShellState extends State<AppShell> {
               const SizedBox(width: 12),
             ],
           ),
-          body: Row(
-            children: [
-              if (wide)
-                NavigationRail(
-                  extended: MediaQuery.sizeOf(context).width >= 1180,
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: _select,
-                  leading: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Tooltip(
-                      message: 'Tia+',
-                      child: Icon(Icons.school, size: 34),
-                    ),
-                  ),
-                  destinations: [
-                    for (var index = 0; index < destinations.length; index++)
-                      NavigationRailDestination(
-                        disabled: index != 0 && !available,
-                        icon: Tooltip(
-                          message: destinations[index].label,
-                          child: Icon(destinations[index].icon),
-                        ),
-                        selectedIcon: Tooltip(
-                          message: destinations[index].label,
-                          child: Icon(destinations[index].selectedIcon),
-                        ),
-                        label: Text(destinations[index].label),
+          body: SphereAlertLayout(
+            child: Row(
+              children: [
+                if (wide)
+                  NavigationRail(
+                    extended: MediaQuery.sizeOf(context).width >= 1180,
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: _select,
+                    leading: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Tooltip(
+                        message: 'Tia+',
+                        child: Icon(Icons.school, size: 34),
                       ),
-                  ],
+                    ),
+                    destinations: [
+                      for (var index = 0; index < destinations.length; index++)
+                        NavigationRailDestination(
+                          disabled: index != 0 && !available,
+                          icon: Tooltip(
+                            message: destinations[index].label,
+                            child: Icon(destinations[index].icon),
+                          ),
+                          selectedIcon: Tooltip(
+                            message: destinations[index].label,
+                            child: Icon(destinations[index].selectedIcon),
+                          ),
+                          label: Text(destinations[index].label),
+                        ),
+                    ],
+                  ),
+                Expanded(
+                  child: AppBackground(
+                    child: IndexedStack(index: _selectedIndex, children: pages),
+                  ),
                 ),
-              Expanded(
-                child: AppBackground(
-                  child: IndexedStack(index: _selectedIndex, children: pages),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           bottomNavigationBar: wide
               ? null
@@ -216,18 +219,24 @@ class _ProductSelector extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (!controller.isAvailable(product) &&
-                    controller.releaseAvailable(product))
-                  const _InstallLabel(),
+                if (controller.releaseAvailable(product))
+                  _InstallLabel(reinstall: controller.isAvailable(product))
+                else if (!controller.isAvailable(product) &&
+                    controller.releaseCheckCompleted)
+                  const Text('(Coming soon)', style: TextStyle(fontSize: 12)),
               ],
             ),
           ),
       ],
       onChanged: (product) {
         if (product == null) return;
-        if (!controller.isAvailable(product) &&
-            controller.releaseAvailable(product)) {
-          unawaited(controller.install(product));
+        if (controller.releaseAvailable(product)) {
+          unawaited(
+            controller.install(
+              product,
+              reinstall: controller.isAvailable(product),
+            ),
+          );
           onSelected(product);
           return;
         }
@@ -238,7 +247,9 @@ class _ProductSelector extends StatelessWidget {
 }
 
 class _InstallLabel extends StatelessWidget {
-  const _InstallLabel();
+  const _InstallLabel({required this.reinstall});
+
+  final bool reinstall;
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +260,7 @@ class _InstallLabel extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        'Install',
+        reinstall ? 'Re-install' : 'Install',
         style: Theme.of(context).textTheme.labelSmall
             ?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer),
       ),

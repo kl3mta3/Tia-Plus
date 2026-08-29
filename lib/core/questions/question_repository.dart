@@ -31,6 +31,12 @@ class QuestionRepository {
 
   static ExamDefinition? get activeExam => _activeExam;
 
+  static void clearCaches() {
+    _questionCache.clear();
+    _domainCache.clear();
+    _packMetaCache.clear();
+  }
+
   static void configure({
     required String? databasePath,
     required ExamDefinition? exam,

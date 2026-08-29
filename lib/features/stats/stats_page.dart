@@ -93,12 +93,18 @@ class _DomainStats {
   const _DomainStats({
     required this.label,
     required this.examWeight,
+    required this.conceptsSeen,
     required this.poolSize,
     required this.accuracy,
   });
 
   final String label;
   final double examWeight;
+
+  /// Distinct concepts the learner has met at least one wording of.
+  final int conceptsSeen;
+
+  /// Distinct concepts this domain offers, not distinct questions.
   final int poolSize;
   final _AccuracyStats accuracy;
 
@@ -107,16 +113,23 @@ class _DomainStats {
     List<StudyQuestion> questions,
     Map<String, QuestionProgress> byStableId,
   ) {
-    // A question is only counted once per (fact, form) pair, matching how
-    // history is keyed — `poolSize` is how many distinct stableIds this
-    // domain currently offers, not how many are drawn into any one exam.
+    // Accuracy is per question, because each wording is a separate thing the
+    // learner either got right or did not. Coverage is per CONCEPT, because
+    // "how much of this domain have I seen" should mean the same thing in a
+    // bank that phrases each fact ten ways as in one that phrases it twice.
+    // Counting stableIds here made a pack with many wordings per fact report
+    // a fraction roughly ten times smaller than the learner's real coverage.
     var attempted = 0;
     var firstCorrect = 0;
     var lifetimeSeen = 0;
     var lifetimeCorrect = 0;
+    final factsSeen = <String>{};
+    final factsAvailable = <String>{};
     for (final question in questions) {
+      factsAvailable.add(question.factKey);
       final p = byStableId[question.stableId];
       if (p == null) continue;
+      factsSeen.add(question.factKey);
       attempted++;
       if (p.firstAttemptCorrect) firstCorrect++;
       lifetimeSeen += p.timesSeen;
@@ -125,7 +138,8 @@ class _DomainStats {
     return _DomainStats(
       label: info.label,
       examWeight: info.examWeight,
-      poolSize: questions.length,
+      conceptsSeen: factsSeen.length,
+      poolSize: factsAvailable.length,
       accuracy: _AccuracyStats(
         attempted: attempted,
         firstAttemptCorrect: firstCorrect,
@@ -250,8 +264,8 @@ class _DomainCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               accuracy.hasData
-                  ? '${accuracy.attempted} of ${domain.poolSize} questions '
-                        'in this domain attempted'
+                  ? '${domain.conceptsSeen} of ${domain.poolSize} topics '
+                        'in this domain covered'
                   : 'Accuracy will appear after an attempt in this domain.',
               style: Theme.of(context).textTheme.bodySmall,
             ),

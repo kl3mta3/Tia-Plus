@@ -229,6 +229,5 @@ class QuestionSampler {
   static String _domainOf(StudyQuestion question) =>
       question.objective.split('.').first;
 
-  static String _factKey(StudyQuestion question) =>
-      '${question.objective}\u0000${question.topic.trim().toLowerCase()}';
+  static String _factKey(StudyQuestion question) => question.factKey;
 }

@@ -4,6 +4,9 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 
+import '../security/download_request_authenticator.dart';
+import '../security/embedded_content_keys.dart';
+import '../security/tia_pack_decryptor.dart';
 import 'certification_product.dart';
 import 'content_pack_locator.dart';
 
@@ -27,7 +30,9 @@ class ContentPackRelease {
 
   bool get hasContentAsset => assets.any((asset) {
     final name = asset.name.toLowerCase();
-    return name.endsWith('.sqlite') || name.endsWith('.zip');
+    return name.endsWith('.sqlite') ||
+        name.endsWith('.zip') ||
+        name.endsWith('.tia');
   });
 }
 
@@ -41,12 +46,24 @@ class ContentPackInstallException implements Exception {
 }
 
 class ContentPackInstaller {
-  ContentPackInstaller({Uri? baseUri})
-    : baseUri =
-          baseUri ??
-          Uri.parse('https://download.tia-plus.lastweeksproject.com/');
+  ContentPackInstaller({
+    Uri? baseUri,
+    String? downloadAuthKey,
+    String? packEncryptionKey,
+    DateTime Function()? clock,
+  }) : baseUri =
+           baseUri ??
+           Uri.parse('https://download.tia-plus.lastweeksproject.com/'),
+       _authenticator = _createAuthenticator(
+         downloadAuthKey ?? EmbeddedContentKeys.downloadAuthentication,
+         clock,
+       ),
+       _packEncryptionKey =
+           packEncryptionKey ?? EmbeddedContentKeys.packEncryption;
 
   final Uri baseUri;
+  final DownloadRequestAuthenticator? _authenticator;
+  final String _packEncryptionKey;
 
   static const _maximumAssetBytes = 200 * 1024 * 1024;
 
@@ -75,9 +92,11 @@ class ContentPackInstaller {
       );
     }
     final contentType = response.contentType.toLowerCase();
-    if (!contentType.contains('zip') && !contentType.contains('octet-stream')) {
+    if (!contentType.contains('zip') &&
+        !contentType.contains('octet-stream') &&
+        !contentType.contains('vnd.tia.pack')) {
       throw ContentPackInstallException(
-        'The ${product.displayName} download is not a ZIP content pack.',
+        'The ${product.displayName} download is not a compatible Tia+ content pack.',
       );
     }
     return ContentPackRelease(
@@ -95,23 +114,30 @@ class ContentPackInstaller {
   Future<void> install(
     CertificationProduct product,
     ContentPackRelease release, {
+    bool replaceExisting = false,
     void Function(double progress)? onProgress,
   }) async {
-    final missing = <ExamDefinition>[];
-    for (final exam in product.exams) {
-      if (await ContentPackLocator.resolve(exam) == null) missing.add(exam);
+    final targets = <ExamDefinition>[];
+    if (replaceExisting) {
+      targets.addAll(product.exams);
+    } else {
+      for (final exam in product.exams) {
+        if (await ContentPackLocator.resolve(exam) == null) targets.add(exam);
+      }
     }
-    if (missing.isEmpty) return;
+    if (targets.isEmpty) return;
 
     final usableAssets = release.assets
         .where((asset) {
           final name = asset.name.toLowerCase();
-          return name.endsWith('.sqlite') || name.endsWith('.zip');
+          return name.endsWith('.sqlite') ||
+              name.endsWith('.zip') ||
+              name.endsWith('.tia');
         })
         .toList(growable: false);
     if (usableAssets.isEmpty) {
       throw const ContentPackInstallException(
-        'The download has no SQLite or ZIP content pack.',
+        'The download has no compatible Tia+ content pack.',
       );
     }
 
@@ -136,17 +162,34 @@ class ContentPackInstaller {
             '${asset.name} is larger than the allowed content pack size.',
           );
         }
-        if (asset.name.toLowerCase().endsWith('.zip')) {
+        final assetName = asset.name.toLowerCase();
+        if (assetName.endsWith('.tia')) {
+          final decryptedZip = await TiaPackDecryptor.decrypt(
+            response.bytes,
+            _packEncryptionKey,
+          );
+          try {
+            _collectZipDatabases(
+              product,
+              targets,
+              decryptedZip,
+              staging,
+              staged,
+            );
+          } finally {
+            decryptedZip.fillRange(0, decryptedZip.length, 0);
+          }
+        } else if (assetName.endsWith('.zip')) {
           _collectZipDatabases(
             product,
-            missing,
+            targets,
             response.bytes,
             staging,
             staged,
           );
         } else {
           final exam = matchAssetToExam(product, asset.name);
-          if (exam != null && missing.contains(exam)) {
+          if (exam != null && targets.contains(exam)) {
             staged[exam.code] = await _stageDatabase(
               staging,
               exam,
@@ -157,7 +200,7 @@ class ContentPackInstaller {
         onProgress?.call((index + 1) / usableAssets.length);
       }
 
-      final absent = missing
+      final absent = targets
           .where((exam) => !staged.containsKey(exam.code))
           .map((exam) => exam.code)
           .join(', ');
@@ -167,19 +210,41 @@ class ContentPackInstaller {
         );
       }
 
-      for (final exam in missing) {
+      for (final exam in targets) {
         final source = staged[exam.code]!;
         final destination = await ContentPackLocator.installedFile(exam);
-        await destination.parent.create(recursive: true);
-        if (await destination.exists()) await destination.delete();
-        await source.copy(destination.path);
+        await _replaceDatabase(source, destination);
       }
+    } on TiaPackException catch (error) {
+      throw ContentPackInstallException(error.message);
     } on ArchiveException {
       throw const ContentPackInstallException(
-        'The content pack ZIP could not be opened.',
+        'The content pack archive could not be opened.',
       );
     } finally {
       if (await staging.exists()) await staging.delete(recursive: true);
+    }
+  }
+
+  static Future<void> _replaceDatabase(File source, File destination) async {
+    await destination.parent.create(recursive: true);
+    final replacement = File('${destination.path}.installing');
+    final backup = File('${destination.path}.backup');
+    if (await replacement.exists()) await replacement.delete();
+    if (await backup.exists()) await backup.delete();
+    await source.copy(replacement.path);
+
+    final hadExisting = await destination.exists();
+    try {
+      if (hadExisting) await destination.rename(backup.path);
+      await replacement.rename(destination.path);
+      if (await backup.exists()) await backup.delete();
+    } catch (_) {
+      if (await replacement.exists()) await replacement.delete();
+      if (!await destination.exists() && await backup.exists()) {
+        await backup.rename(destination.path);
+      }
+      rethrow;
     }
   }
 
@@ -252,10 +317,11 @@ class ContentPackInstaller {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.getUrl(uri);
+      _authenticate(request, 'GET', uri);
       request.headers
         ..set(
           HttpHeaders.acceptHeader,
-          'application/zip, application/octet-stream',
+          'application/vnd.tia.pack, application/octet-stream, application/zip',
         )
         ..set(HttpHeaders.userAgentHeader, 'Tia-Plus');
       final response = await request.close().timeout(
@@ -288,10 +354,11 @@ class ContentPackInstaller {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.headUrl(uri);
+      _authenticate(request, 'HEAD', uri);
       request.headers
         ..set(
           HttpHeaders.acceptHeader,
-          'application/zip, application/octet-stream',
+          'application/vnd.tia.pack, application/octet-stream, application/zip',
         )
         ..set(HttpHeaders.userAgentHeader, 'Tia-Plus');
       final response = await request.close().timeout(
@@ -327,6 +394,26 @@ class ContentPackInstaller {
       caseSensitive: false,
     ).firstMatch(disposition);
     return match?.group(1)?.trim();
+  }
+
+  void _authenticate(HttpClientRequest request, String method, Uri uri) {
+    final authenticator = _authenticator;
+    if (authenticator == null) {
+      throw const ContentPackInstallException(
+        'This app build is missing its content download credentials.',
+      );
+    }
+    for (final header in authenticator.headersFor(method, uri).entries) {
+      request.headers.set(header.key, header.value);
+    }
+  }
+
+  static DownloadRequestAuthenticator? _createAuthenticator(
+    String encodedKey,
+    DateTime Function()? clock,
+  ) {
+    if (encodedKey.trim().isEmpty) return null;
+    return DownloadRequestAuthenticator(encodedKey: encodedKey, clock: clock);
   }
 }
 
