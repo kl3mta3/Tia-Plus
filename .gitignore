@@ -35,9 +35,8 @@ migrate_working_dir/
 /build/
 test/
 /data/
-/coverage/
-/scripts/
 /docs/
+/coverage/
 .locked_packs.sha256
 analysis_options.yaml
 pubspec.lock
@@ -57,3 +56,4 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+.locked_packs.sha256.json

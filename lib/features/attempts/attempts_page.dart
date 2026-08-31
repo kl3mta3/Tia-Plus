@@ -76,7 +76,9 @@ class _EmptyState extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
-            const Text('Start a practice session or exam simulation to see it here.'),
+            const Text(
+              'Start a practice session or exam simulation to see it here.',
+            ),
           ],
         ),
       ),
@@ -115,7 +117,8 @@ class _AttemptCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${_formatDateTime(attempt.startedAt)} · '
-                    '${attempt.questionStableIds.length} questions',
+                    '${attempt.questionStableIds.length} '
+                    'question${attempt.questionStableIds.length == 1 ? '' : 's'}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -153,9 +156,8 @@ class _StatusChip extends StatelessWidget {
       children: [
         Text(
           '$percent%',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(color: color, fontWeight: FontWeight.bold),
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(color: color, fontWeight: FontWeight.bold),
         ),
         const Text('score'),
       ],

@@ -32,6 +32,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  int _progressPageRevision = 0;
 
   @override
   void initState() {
@@ -59,9 +60,9 @@ class _AppShellState extends State<AppShell> {
           ),
           const ExamSetupPage(),
           const StudyModePage(),
-          const AttemptsPage(),
-          const StatsPage(),
-          const ReviewPage(),
+          AttemptsPage(key: ValueKey('attempts-$_progressPageRevision')),
+          StatsPage(key: ValueKey('statistics-$_progressPageRevision')),
+          ReviewPage(key: ValueKey('review-$_progressPageRevision')),
         ];
         return Scaffold(
           appBar: AppBar(
@@ -175,17 +176,26 @@ class _AppShellState extends State<AppShell> {
 
   void _select(int index) {
     if (index != 0 && !widget.productController.hasAvailableContent) return;
-    setState(() => _selectedIndex = index);
+    setState(() {
+      _selectedIndex = index;
+      if (index >= 3) _progressPageRevision++;
+    });
   }
 
   void _productSelected(CertificationProduct? product) {
     widget.productController.select(product);
-    setState(() => _selectedIndex = 0);
+    setState(() {
+      _selectedIndex = 0;
+      _progressPageRevision++;
+    });
   }
 
   void _examSelected(ExamDefinition? exam) {
     if (exam != null) widget.productController.selectExam(exam);
-    setState(() => _selectedIndex = 0);
+    setState(() {
+      _selectedIndex = 0;
+      _progressPageRevision++;
+    });
   }
 }
 

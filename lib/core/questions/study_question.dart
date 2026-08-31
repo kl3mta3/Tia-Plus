@@ -117,11 +117,41 @@ class StudyQuestion {
   String get correctAnswerText =>
       correctAnswers.map((option) => option.text).join('; ');
 
+  String get correctResponseSummary {
+    if (usesAnswerOptions) {
+      return correctAnswers
+          .map((option) => '${option.key}. ${option.text}')
+          .join('; ');
+    }
+    final response = pbq!.correctResponse;
+    return switch (type) {
+      StudyQuestionType.ordering => _strings(
+        response['ordered_items'],
+      ).join(' > '),
+      StudyQuestionType.matching || StudyQuestionType.dragDrop =>
+        Map<String, dynamic>.from(response['mapping'] as Map).entries
+            .map((entry) => '${entry.key}: ${entry.value}')
+            .join('; '),
+      StudyQuestionType.chartInterpretation =>
+        response['selected_choice'] as String,
+      StudyQuestionType.multiPart => Map<String, dynamic>.from(
+        response['field_answers'] as Map,
+      ).entries.map((entry) => '${entry.key}: ${entry.value}').join('; '),
+      StudyQuestionType.hotspotDropdown => _strings(
+        response['selected_region_ids'],
+      ).join(', '),
+      _ => '',
+    };
+  }
+
   bool get usesAnswerOptions =>
       type == StudyQuestionType.singleChoice ||
       type == StudyQuestionType.multipleResponse;
 
   bool get isPbq => !usesAnswerOptions;
+
+  static List<String> _strings(dynamic value) =>
+      (value as List).map((item) => item.toString()).toList(growable: false);
 
   /// The concept this question tests, independent of which wording of it the
   /// bank happens to be showing. Several questions share one factKey: a pack

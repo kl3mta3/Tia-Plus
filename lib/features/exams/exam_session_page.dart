@@ -4,9 +4,12 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../core/progress/progress_database.dart';
+import '../../core/accessibility/text_to_speech_service.dart';
 import '../../core/questions/question_repository.dart';
 import '../../core/questions/study_question.dart';
 import '../../widgets/app_background.dart';
+import '../../widgets/question_chart.dart';
+import '../../widgets/speak_button.dart';
 import 'exam_config.dart';
 
 class ExamSessionPage extends StatefulWidget {
@@ -40,6 +43,8 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
   _QuestionScore? _lastScore;
 
   List<StudyQuestion>? _loadedQuestions;
+  late final String? _examCode;
+  late final Future<void> _attemptStart;
   int? _attemptId;
   bool _attemptFinished = false;
 
@@ -53,7 +58,8 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
             domain: widget.config.domain,
           )
         : Future.value(widget.questions);
-    unawaited(_questions.then(_startAttempt));
+    _examCode = QuestionRepository.activeExam?.code;
+    _attemptStart = _questions.then(_startAttempt);
     _startTimer();
   }
 
@@ -63,7 +69,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
   /// `_questions` future resolves, which happens exactly once per page.
   Future<void> _startAttempt(List<StudyQuestion> questions) async {
     _loadedQuestions = questions;
-    final examCode = QuestionRepository.activeExam?.code;
+    final examCode = _examCode;
     if (examCode == null) return;
     final progress = await ProgressDatabase.open();
     if (!mounted) return;
@@ -78,7 +84,8 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
   /// exam's forced cutoff, overshoots) the end of the draw. Guarded by
   /// [_attemptFinished] because both the timer's forced-completion path and
   /// `_advance` can each reach this after the exam is already over.
-  void _finishAttemptIfDone() {
+  Future<void> _finishAttemptIfDone() async {
+    await _attemptStart;
     final total = _loadedQuestions?.length;
     final id = _attemptId;
     if (total == null || id == null || _index < total || _attemptFinished) {
@@ -88,7 +95,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
     final percent = _pointsPossible == 0
         ? 0.0
         : (_pointsEarned / _pointsPossible * 100);
-    unawaited(_finishAttempt(id, percent));
+    await _finishAttempt(id, percent);
   }
 
   Future<void> _finishAttempt(int attemptId, double scorePercent) async {
@@ -107,7 +114,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
             _remainingSeconds = 0;
             _index = widget.config.questionCount;
           });
-          _finishAttemptIfDone();
+          unawaited(_finishAttemptIfDone());
         } else {
           setState(() => _remainingSeconds--);
         }
@@ -118,6 +125,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(TextToSpeechService.instance.stop());
     super.dispose();
   }
 
@@ -178,8 +186,9 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                 ],
               ),
               const SizedBox(height: 22),
-              Text(
-                question.stem,
+              SpeakableText(
+                speechId: '${question.id}-stem',
+                text: question.stem,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               if (question.pbq case final payload?) ...[
@@ -191,7 +200,12 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                       children: [
                         const Icon(Icons.touch_app_outlined),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(payload.instructions)),
+                        Expanded(
+                          child: SpeakableText(
+                            speechId: '${question.id}-instructions',
+                            text: payload.instructions,
+                          ),
+                        ),
                         Text('${payload.estimatedMinutes} min'),
                       ],
                     ),
@@ -199,10 +213,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                 ),
               ],
               const SizedBox(height: 20),
-              AbsorbPointer(
-                absorbing: _submitted,
-                child: _interaction(question),
-              ),
+              _interaction(question),
               if (_submitted && widget.config.showFeedback) ...[
                 const SizedBox(height: 16),
                 _feedback(question),
@@ -219,7 +230,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                   const SizedBox(width: 12),
                   FilledButton(
                     onPressed: _submitted || _hasResponse(question)
-                        ? () => _advance(question)
+                        ? () => unawaited(_advance(question))
                         : null,
                     child: Text(_submitted ? 'Next' : 'Submit answer'),
                   ),
@@ -247,17 +258,23 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
     return RadioGroup<String>(
       key: const Key('single-choice-interaction'),
       groupValue: _selectedKeys.firstOrNull,
-      onChanged: (value) => setState(() {
-        _selectedKeys.clear();
-        if (value != null) _selectedKeys.add(value);
-      }),
+      onChanged: (value) {
+        if (_submitted) return;
+        setState(() {
+          _selectedKeys.clear();
+          if (value != null) _selectedKeys.add(value);
+        });
+      },
       child: Column(
         children: [
           for (final option in question.options)
             Card(
               child: RadioListTile<String>(
                 value: option.key,
-                title: Text('${option.key}. ${option.text}'),
+                title: SpeakableText(
+                  speechId: '${question.id}-option-${option.key}',
+                  text: '${option.key}. ${option.text}',
+                ),
               ),
             ),
         ],
@@ -279,14 +296,19 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
           Card(
             child: CheckboxListTile(
               value: _selectedKeys.contains(option.key),
-              title: Text('${option.key}. ${option.text}'),
-              onChanged: (selected) => setState(() {
-                if (selected == true) {
-                  _selectedKeys.add(option.key);
-                } else {
-                  _selectedKeys.remove(option.key);
-                }
-              }),
+              title: SpeakableText(
+                speechId: '${question.id}-option-${option.key}',
+                text: '${option.key}. ${option.text}',
+              ),
+              onChanged: _submitted
+                  ? null
+                  : (selected) => setState(() {
+                      if (selected == true) {
+                        _selectedKeys.add(option.key);
+                      } else {
+                        _selectedKeys.remove(option.key);
+                      }
+                    }),
             ),
           ),
       ],
@@ -309,22 +331,61 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
           buildDefaultDragHandles: false,
           itemCount: _orderedItems.length,
           onReorderItem: (oldIndex, newIndex) {
+            if (_submitted) return;
             setState(() {
               final item = _orderedItems.removeAt(oldIndex);
               _orderedItems.insert(newIndex, item);
             });
           },
-          itemBuilder: (context, index) => Card(
-            key: ValueKey(_orderedItems[index]),
-            child: ListTile(
-              leading: CircleAvatar(child: Text('${index + 1}')),
-              title: Text(_orderedItems[index]),
-              trailing: ReorderableDragStartListener(
-                index: index,
-                child: const Icon(Icons.drag_handle),
+          itemBuilder: (context, index) {
+            final item = _orderedItems[index];
+            return Card(
+              key: ValueKey(item),
+              child: ListTile(
+                leading: CircleAvatar(child: Text('${index + 1}')),
+                title: Row(
+                  children: [
+                    SpeakButton(
+                      speechId: '${question.id}-order-$item',
+                      text: item,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: ReorderableDragStartListener(
+                        index: index,
+                        enabled: !_submitted,
+                        child: MouseRegion(
+                          cursor: _submitted
+                              ? SystemMouseCursors.basic
+                              : SystemMouseCursors.grab,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Text(item),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                trailing: ReorderableDragStartListener(
+                  index: index,
+                  enabled: !_submitted,
+                  child: MouseRegion(
+                    cursor: _submitted
+                        ? SystemMouseCursors.basic
+                        : SystemMouseCursors.grab,
+                    child: const Tooltip(
+                      message: 'Drag to reorder',
+                      child: SizedBox.square(
+                        dimension: 48,
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );
@@ -347,7 +408,12 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
-                  Expanded(child: Text(item)),
+                  Expanded(
+                    child: SpeakableText(
+                      speechId: '${question.id}-match-item-$item',
+                      text: item,
+                    ),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<String>(
@@ -367,14 +433,20 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                               ),
                             ),
                       ],
-                      onChanged: (target) => setState(() {
-                        if (target == null) {
-                          _mapping.remove(item);
-                        } else {
-                          _mapping[item] = target;
-                        }
-                      }),
+                      onChanged: _submitted
+                          ? null
+                          : (target) => setState(() {
+                              if (target == null) {
+                                _mapping.remove(item);
+                              } else {
+                                _mapping[item] = target;
+                              }
+                            }),
                     ),
+                  ),
+                  SpeakButton(
+                    speechId: '${question.id}-match-options-$item',
+                    text: 'Possible matches. ${_targets.join('. ')}',
                   ),
                 ],
               ),
@@ -400,7 +472,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
               ),
             ),
             TextButton.icon(
-              onPressed: () => setState(_mapping.clear),
+              onPressed: _submitted ? null : () => setState(_mapping.clear),
               icon: const Icon(Icons.refresh),
               label: const Text('Reset'),
             ),
@@ -422,7 +494,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: DragTarget<String>(
-              onWillAcceptWithDetails: (_) => true,
+              onWillAcceptWithDetails: (_) => !_submitted,
               onAcceptWithDetails: (details) => setState(() {
                 if (!repeat) {
                   _mapping.removeWhere((_, value) => value == target);
@@ -447,7 +519,12 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                   ),
                   child: Row(
                     children: [
-                      Expanded(child: Text(target)),
+                      Expanded(
+                        child: SpeakableText(
+                          speechId: '${question.id}-target-$target',
+                          text: target,
+                        ),
+                      ),
                       const SizedBox(width: 10),
                       Wrap(
                         spacing: 8,
@@ -467,12 +544,25 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
 
   Widget _draggableItem(String item) => Draggable<String>(
     data: item,
+    maxSimultaneousDrags: _submitted ? 0 : 1,
     feedback: Material(
       color: Colors.transparent,
       child: Chip(label: Text(item)),
     ),
     childWhenDragging: Opacity(opacity: 0.35, child: Chip(label: Text(item))),
-    child: Chip(label: Text(item)),
+    child: Chip(
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SpeakButton(
+            speechId: '$_activeQuestionId-drag-$item',
+            text: item,
+            iconSize: 18,
+          ),
+          Text(item),
+        ],
+      ),
+    ),
   );
 
   Widget _chart(StudyQuestion question) {
@@ -483,18 +573,24 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
       key: const Key('chart-interaction'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ChartDisplay(chart: chart),
+        QuestionChart(chart: chart),
         const SizedBox(height: 14),
         RadioGroup<String>(
           groupValue: _selectedChoice,
-          onChanged: (value) => setState(() => _selectedChoice = value),
+          onChanged: (value) {
+            if (_submitted) return;
+            setState(() => _selectedChoice = value);
+          },
           child: Column(
             children: [
               for (final choice in choices)
                 Card(
                   child: RadioListTile<String>(
                     value: choice,
-                    title: Text(choice),
+                    title: SpeakableText(
+                      speechId: '${question.id}-chart-choice-$choice',
+                      text: choice,
+                    ),
                   ),
                 ),
             ],
@@ -513,7 +609,7 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: _multiPartField(rawField),
+              child: _multiPartField(question.id, rawField),
             ),
           ),
       ],
@@ -527,21 +623,30 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
   /// different field shape (`(rawField['options'] as List)` with no null
   /// check), which crashed on any multi-part PBQ using it. `PK0005-PBQ-062`
   /// (a weighted-score calculation) is the one authored example.
-  Widget _multiPartField(Map rawField) {
+  Widget _multiPartField(String questionId, Map rawField) {
     final id = rawField['id'] as String;
     final label = rawField['label'] as String;
     if (rawField['options'] case final rawOptions?) {
+      final options = _strings(rawOptions);
       return DropdownButtonFormField<String>(
         key: ValueKey('$id-${_fieldAnswers[id]}'),
         initialValue: _fieldAnswers[id],
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: SpeakButton(
+            speechId: '$questionId-field-$id',
+            text: '$label. Possible answers. ${options.join('. ')}',
+          ),
+        ),
         items: [
-          for (final option in _strings(rawOptions))
+          for (final option in options)
             DropdownMenuItem(value: option, child: Text(option)),
         ],
-        onChanged: (value) => setState(() {
-          if (value != null) _fieldAnswers[id] = value;
-        }),
+        onChanged: _submitted
+            ? null
+            : (value) => setState(() {
+                if (value != null) _fieldAnswers[id] = value;
+              }),
       );
     }
     final numeric = rawField['input'] == 'number';
@@ -552,10 +657,14 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
       // character typed, losing focus and cursor position each time.
       key: ValueKey(id),
       initialValue: _fieldAnswers[id],
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixIcon: SpeakButton(speechId: '$questionId-field-$id', text: label),
+      ),
       keyboardType: numeric
           ? const TextInputType.numberWithOptions(decimal: true)
           : TextInputType.text,
+      enabled: !_submitted,
       onChanged: (value) => setState(() {
         if (value.isEmpty) {
           _fieldAnswers.remove(id);
@@ -588,19 +697,31 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
               children: [
                 for (final region in regions)
                   ChoiceChip(
-                    label: Text(region['label'] as String),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpeakButton(
+                          speechId: '${question.id}-region-${region['id']}',
+                          text: region['label'] as String,
+                          iconSize: 18,
+                        ),
+                        Text(region['label'] as String),
+                      ],
+                    ),
                     selected: _selectedRegions.contains(region['id']),
-                    onSelected: (selected) => setState(() {
-                      final id = region['id'] as String;
-                      if (selected) {
-                        if (limit == 1) _selectedRegions.clear();
-                        if (_selectedRegions.length < limit) {
-                          _selectedRegions.add(id);
-                        }
-                      } else {
-                        _selectedRegions.remove(id);
-                      }
-                    }),
+                    onSelected: _submitted
+                        ? null
+                        : (selected) => setState(() {
+                            final id = region['id'] as String;
+                            if (selected) {
+                              if (limit == 1) _selectedRegions.clear();
+                              if (_selectedRegions.length < limit) {
+                                _selectedRegions.add(id);
+                              }
+                            } else {
+                              _selectedRegions.remove(id);
+                            }
+                          }),
                   ),
               ],
             ),
@@ -626,7 +747,10 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
     if (payload == null) return;
     switch (question.type) {
       case StudyQuestionType.ordering:
-        _orderedItems = _strings(payload.interaction['items']);
+        _orderedItems = List<String>.of(
+          _strings(payload.interaction['items']),
+          growable: true,
+        );
         if (payload.interaction['shuffle'] == true) {
           _orderedItems.shuffle(Random());
         }
@@ -698,7 +822,9 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
           question.pbq!.correctResponse['field_answers'] as Map,
         );
         final earned = correct.entries
-            .where((entry) => _fieldMatches(_fieldAnswers[entry.key], entry.value))
+            .where(
+              (entry) => _fieldMatches(_fieldAnswers[entry.key], entry.value),
+            )
             .length
             .toDouble();
         final possible = question.pbq!.maximumPoints;
@@ -740,10 +866,14 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
                 '${_number(score.earned)} of ${_number(score.possible)} points',
               ),
             const SizedBox(height: 8),
-            Text(question.explanation),
+            SpeakableText(
+              speechId: '${question.id}-explanation',
+              text: question.explanation,
+            ),
             const SizedBox(height: 8),
-            Text(
-              'Correct response: ${_correctResponseSummary(question)}',
+            SpeakableText(
+              speechId: '${question.id}-correct-response',
+              text: 'Correct response: ${question.correctResponseSummary}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
@@ -752,28 +882,31 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
     );
   }
 
-  void _advance(StudyQuestion question) {
+  Future<void> _advance(StudyQuestion question) async {
     if (!_submitted) {
       final score = _score(question);
       _lastScore = score;
       _pointsEarned += score.earned;
       _pointsPossible += score.possible;
-      unawaited(_recordAnswer(question, score.fullyCorrect));
+      await _recordAnswer(question, score.fullyCorrect);
+      if (!mounted) return;
       if (widget.config.showFeedback) {
         setState(() => _submitted = true);
         return;
       }
     }
+    await TextToSpeechService.instance.stop();
+    if (!mounted) return;
     setState(() {
       _index++;
       _submitted = false;
       _activeQuestionId = null;
     });
-    _finishAttemptIfDone();
+    await _finishAttemptIfDone();
   }
 
   Future<void> _recordAnswer(StudyQuestion question, bool correct) async {
-    final examCode = QuestionRepository.activeExam?.code;
+    final examCode = _examCode;
     if (examCode == null) return;
     final progress = await ProgressDatabase.open();
     progress.recordAnswer(
@@ -782,33 +915,6 @@ class _ExamSessionPageState extends State<ExamSessionPage> {
       contentFingerprint: question.contentFingerprint,
       correct: correct,
     );
-  }
-
-  String _correctResponseSummary(StudyQuestion question) {
-    if (question.usesAnswerOptions) {
-      return question.correctAnswers
-          .map((option) => '${option.key}. ${option.text}')
-          .join('; ');
-    }
-    final response = question.pbq!.correctResponse;
-    return switch (question.type) {
-      StudyQuestionType.ordering => _strings(
-        response['ordered_items'],
-      ).join(' > '),
-      StudyQuestionType.matching || StudyQuestionType.dragDrop =>
-        Map<String, dynamic>.from(response['mapping'] as Map).entries
-            .map((entry) => '${entry.key}: ${entry.value}')
-            .join('; '),
-      StudyQuestionType.chartInterpretation =>
-        response['selected_choice'] as String,
-      StudyQuestionType.multiPart => Map<String, dynamic>.from(
-        response['field_answers'] as Map,
-      ).entries.map((entry) => '${entry.key}: ${entry.value}').join('; '),
-      StudyQuestionType.hotspotDropdown => _strings(
-        response['selected_region_ids'],
-      ).join(', '),
-      _ => '',
-    };
   }
 
   String get _formattedTime {

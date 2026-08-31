@@ -144,7 +144,41 @@ class QuestionSampler {
     }
 
     selected.shuffle(rng);
-    return selected.take(target).toList(growable: false);
+    return selected
+        .take(target)
+        .map((question) => _shuffleAnswerOptions(question, rng))
+        .toList(growable: false);
+  }
+
+  static StudyQuestion _shuffleAnswerOptions(
+    StudyQuestion question,
+    Random random,
+  ) {
+    if (!question.usesAnswerOptions || question.options.length < 2) {
+      return question;
+    }
+    final shuffled = question.options.toList()..shuffle(random);
+    final relabeled = <AnswerChoice>[
+      for (var index = 0; index < shuffled.length; index++)
+        AnswerChoice(
+          key: String.fromCharCode('A'.codeUnitAt(0) + index),
+          text: shuffled[index].text,
+          correct: shuffled[index].correct,
+          rationale: shuffled[index].rationale,
+        ),
+    ];
+    return StudyQuestion(
+      id: question.id,
+      stableId: question.stableId,
+      contentFingerprint: question.contentFingerprint,
+      objective: question.objective,
+      topic: question.topic,
+      stem: question.stem,
+      explanation: question.explanation,
+      options: List.unmodifiable(relabeled),
+      type: question.type,
+      pbq: question.pbq,
+    );
   }
 
   static Map<String, int> _allocate(

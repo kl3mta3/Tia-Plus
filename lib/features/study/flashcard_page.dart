@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../core/accessibility/text_to_speech_service.dart';
 import '../../core/questions/question_repository.dart';
 import '../../core/questions/study_question.dart';
 import 'flashcard_export_service.dart';
 import '../../widgets/app_background.dart';
+import '../../widgets/speak_button.dart';
 
 class FlashcardPage extends StatefulWidget {
   const FlashcardPage({super.key});
@@ -22,6 +26,12 @@ class _FlashcardPageState extends State<FlashcardPage> {
   void initState() {
     super.initState();
     _cards = QuestionRepository.balancedFlashcards(24);
+  }
+
+  @override
+  void dispose() {
+    unawaited(TextToSpeechService.instance.stop());
+    super.dispose();
   }
 
   @override
@@ -88,8 +98,7 @@ class _FlashcardPageState extends State<FlashcardPage> {
                           child: Card(
                             child: InkWell(
                               borderRadius: BorderRadius.circular(20),
-                              onTap: () =>
-                                  setState(() => _showAnswer = !_showAnswer),
+                              onTap: _flip,
                               child: Padding(
                                 padding: const EdgeInsets.all(36),
                                 child: _FlashcardFace(
@@ -114,8 +123,7 @@ class _FlashcardPageState extends State<FlashcardPage> {
                       ),
                       const SizedBox(width: 20),
                       FilledButton.icon(
-                        onPressed: () =>
-                            setState(() => _showAnswer = !_showAnswer),
+                        onPressed: () => _flip(),
                         icon: const Icon(Icons.flip),
                         label: const Text('Flip card'),
                       ),
@@ -138,10 +146,18 @@ class _FlashcardPageState extends State<FlashcardPage> {
     );
   }
 
-  void _move(int amount) => setState(() {
-    _index += amount;
-    _showAnswer = false;
-  });
+  void _move(int amount) {
+    unawaited(TextToSpeechService.instance.stop());
+    setState(() {
+      _index += amount;
+      _showAnswer = false;
+    });
+  }
+
+  void _flip() {
+    unawaited(TextToSpeechService.instance.stop());
+    setState(() => _showAnswer = !_showAnswer);
+  }
 
   Future<void> _export(FlashcardExportFormat format) async {
     setState(() => _exporting = true);
@@ -205,8 +221,10 @@ class _FlashcardFace extends StatelessWidget {
             children: [
               Icon(showAnswer ? Icons.lightbulb : Icons.help_outline, size: 42),
               const SizedBox(height: 18),
-              Text(
-                showAnswer ? card.correctAnswerText : card.stem,
+              SpeakableText(
+                speechId:
+                    '${card.id}-${showAnswer ? 'correct-answer' : 'stem'}',
+                text: showAnswer ? card.correctAnswerText : card.stem,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall
                     ?.copyWith(fontSize: questionSize),
@@ -219,6 +237,11 @@ class _FlashcardFace extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        SpeakButton(
+                          speechId: '${card.id}-flash-option-${option.key}',
+                          text: '${option.key}. ${option.text}',
+                          iconSize: 18,
+                        ),
                         SizedBox(
                           width: 30,
                           child: Text(
@@ -241,8 +264,9 @@ class _FlashcardFace extends StatelessWidget {
               ],
               if (showAnswer) ...[
                 const SizedBox(height: 18),
-                Text(
-                  card.explanation,
+                SpeakableText(
+                  speechId: '${card.id}-flash-explanation',
+                  text: card.explanation,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: optionSize),
                 ),
